@@ -1,0 +1,20 @@
+# Rien de secret ni de personnel ici : les réglages restent sur le Pi et sur le VPS.
+.env
+.env.*
+*.env
+*.conf
+*.key
+*.pem
+personnalite.txt
+souvenirs.txt
+conversations.jsonl
+reglages.txt
+serveurs.txt
+corrections.txt
+voix.npz
+echo.npz
+__pycache__/
+node_modules/
+*.log
+*.wav
+*.mp3

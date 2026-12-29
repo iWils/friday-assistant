@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+import sys,os,time,fcntl,signal
+a=sys.argv[1:]
+R="/usr/bin/sox"
+if "-t" in a and "alsa" in a and "FAUXMIC" in a:
+    T=os.environ["T"]
+    v=open(T+"/verrou","w")
+    try: fcntl.flock(v,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except OSError:
+        print("sox FAIL formats: can't open input `FAUXMIC': Device or resource busy",file=sys.stderr); open(T+"/busy","a").write("x"); sys.exit(2)
+    time.sleep(float(os.environ.get("OUVERTURE","0.15")))
+    i=a.index("FAUXMIC"); reste=a[i+1:]
+    import subprocess
+    pcm=open(T+"/scene.raw","rb").read()
+    t0=float(open(T+"/t0").read())
+    p=subprocess.Popen([R,"-t","raw","-r","16000","-b","16","-e","signed-integer","-c","1","-"]+reste,stdin=subprocess.PIPE)
+    fin=[0]
+    def st(*_): fin[0]=1
+    signal.signal(signal.SIGTERM,st); signal.signal(signal.SIGINT,st)
+    pos=int((time.time()-t0)*16000)
+    while not fin[0] and p.poll() is None:
+        time.sleep(.02)
+        n=int((time.time()-t0)*16000)
+        b=pcm[pos*2:n*2]; b+=b"\0\0"*(n-pos-len(b)//2); pos=n
+        try: p.stdin.write(b); p.stdin.flush()
+        except BrokenPipeError: break
+    try: p.stdin.close()
+    except Exception: pass
+    try: sys.exit(p.wait(1))
+    except subprocess.TimeoutExpired: p.kill()
+elif "alsa" in a: # haut-parleur : durée du bip
+    open(os.environ["T"]+"/bips","a").write(f"{time.time()}\n"); time.sleep(.45)
+else: os.execv(R,[R]+a)

@@ -1,0 +1,46 @@
+#!/tmp/w/sim/v/bin/python
+import sys,os,time
+a=sys.argv[1:]; R="/usr/bin/sox"
+if "FAUXMIC" in a:
+    import fcntl,signal,glob,json,numpy as np,subprocess
+    T=os.environ["T"]; v=open(T+"/verrou","w")
+    try: fcntl.flock(v,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except OSError: print("sox FAIL formats: can't open input `FAUXMIC': Device or resource busy",file=sys.stderr); open(T+"/busy","a").write("x"); sys.exit(2)
+    open(T+"/journal","a").write(f"{time.time():.2f} micro ouvert par {os.getppid()}\n")
+    r=np.random.default_rng(0); h=np.zeros(1600); h[3]=1; h[4:]=r.normal(0,1,1596)*np.exp(-np.arange(1596)/200)*.05; h=np.convolve(h,[1,-.7])
+    dv=0
+    ev={}; fin=[0]; pos=time.time()
+    def st(*_): fin[0]=1
+    signal.signal(signal.SIGTERM,st); signal.signal(signal.SIGINT,st)
+    G=float(os.environ.get("FORCE_ECHO","3000"))
+    while not fin[0]:
+        time.sleep(.05); now=time.time(); n=int((now-pos)*16000); s=r.normal(0,25,n); t0=pos; pos+=n/16000
+        for f in glob.glob(T+"/joue/*"):
+            if f not in ev:
+                try: d=json.load(open(f))
+                except Exception: continue
+                x=np.frombuffer(subprocess.run([R,d["wav"],"-r","16000","-c","1","-t","raw","-e","signed","-b","16","-"],capture_output=True).stdout,np.int16)/32768.
+                if not len(x): ev[f]=None; continue
+                y=np.convolve(np.tanh(.8*x*4)/.8,h)[:len(x)+800]; y*=G/np.sqrt(np.mean(y**2)); ev[f]=[d["t"],y,int(f.split("/")[-1]),None]
+            e=ev[f]
+            if not e: continue
+            if e[3] is None and not os.path.exists(f"/proc/{e[2]}"): e[3]=now
+            if e[3] and e[3]<t0: continue
+            i=int((t0-e[0])*16000); j=np.arange(i,i+n); ok=(j>=0)&(j<len(e[1])); s[ok]+=e[1][j[ok]]
+        # la voix de l'utilisateur commence à l'instant écrit dans voix.quand
+        try: q=float(open(T+"/voix.quand").read())
+        except Exception: q=None
+        if q:
+            voix=np.fromfile(T+"/voix.raw",np.int16).astype(float)
+            j=int((t0-q)*16000)+np.arange(n); ok=(j>=0)&(j<len(voix)); s[ok]+=voix[j[ok]]
+        try: os.write(1,np.clip(s,-32767,32767).astype(np.int16).tobytes())
+        except OSError: break
+    open(T+"/journal","a").write(f"{time.time():.2f} micro rendu\n"); sys.exit(0)
+elif "alsa" in a:
+    import json,subprocess
+    T=os.environ["T"]
+    if "synth" in a: open(T+"/journal","a").write(f"{time.time():.2f} bip\n"); time.sleep(.45); sys.exit(0)
+    w=a[a.index("-q")+1]; d=float(subprocess.run(["/usr/bin/soxi","-D",w],capture_output=True,text=True).stdout)
+    t=time.time()+.15; os.makedirs(T+"/joue",exist_ok=True); json.dump({"t":t,"wav":w},open(T+f"/joue/.{os.getpid()}","w")); os.rename(T+f"/joue/.{os.getpid()}",T+f"/joue/{os.getpid()}")
+    open(T+"/journal","a").write(f"{time.time():.2f} joue {d:.1f}s\n"); time.sleep(d+.15); open(T+"/journal","a").write(f"{time.time():.2f} phrase finie\n")
+else: os.execv(R,[R]+a)

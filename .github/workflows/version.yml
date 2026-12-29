@@ -1,0 +1,31 @@
+# Pose l'étiquette vX.Y.Z quand une nouvelle version arrive en haut de CHANGELOG.md sur main.
+name: Version
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+permissions:
+  contents: write
+concurrency: version
+jobs:
+  etiquette:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Poser l'étiquette
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw' > journal.md
+          version="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' journal.md | sed -n 1p)"
+          [ -n "$version" ] || { echo "Aucune version trouvée dans CHANGELOG.md."; exit 1; }
+          poser() { # version, commit
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$1" --silent 2>/dev/null; then
+              echo "v$1 existe déjà."
+            else
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$1" -f sha="$2" --silent
+              echo "v$1 posée."
+            fi
+          }
+          poser "$version" "$GITHUB_SHA"
